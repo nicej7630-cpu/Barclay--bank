@@ -112,6 +112,7 @@ function googleTranslateElementInit(){
       <button class="tab" onclick="tab('msg',this)">✉️ Messages</button>
       <button class="tab" onclick="tab('gen',this)">🧪 Generator</button>
       <button class="tab" onclick="tab('new',this)">➕ New Customer</button>
+      <button class="tab" onclick="tab('hist',this)">🧾 History</button>
     </div>
 
     <!-- APPLICATIONS -->
@@ -198,6 +199,26 @@ function googleTranslateElementInit(){
       </table></div>
     </div>
 
+    <!-- HISTORY -->
+    <div class="pane" id="p-hist">
+      <div class="card">
+        <h3>Transaction history for a customer</h3>
+        <div><small>Customer</small><select id="hCust" style="width:100%;padding:0.6rem;border:2px solid var(--line);border-radius:8px"></select></div>
+        <div class="grid" style="margin-top:0.75rem">
+          <div><small>Date and time</small><input id="hWhen" type="datetime-local" style="width:100%;padding:0.6rem;border:2px solid var(--line);border-radius:8px"/></div>
+          <div><small>Description</small><input id="hTitle" placeholder="e.g. Salary, Card payment" style="width:100%;padding:0.6rem;border:2px solid var(--line);border-radius:8px"/></div>
+          <div><small>Amount ($)</small><input id="hAmt" type="number" min="0" step="0.01" style="width:100%;padding:0.6rem;border:2px solid var(--line);border-radius:8px"/></div>
+          <div><small>Direction</small><select id="hDir" style="width:100%;padding:0.6rem;border:2px solid var(--line);border-radius:8px"><option value="credit">Money in (credit)</option><option value="debit">Money out (debit)</option></select></div>
+          <div><small>Status</small><select id="hStatus" style="width:100%;padding:0.6rem;border:2px solid var(--line);border-radius:8px"><option>Completed</option><option>Pending</option><option>Declined</option></select></div>
+          <div><small>Reference (optional)</small><input id="hRef" placeholder="Auto if empty" style="width:100%;padding:0.6rem;border:2px solid var(--line);border-radius:8px"/></div>
+        </div>
+        <label style="display:flex;gap:0.5rem;align-items:center;margin-top:0.75rem;font-size:0.85rem"><input id="hAdjust" type="checkbox"/> Also change the account balance by this amount</label>
+        <div class="acts"><button class="btn g" onclick="hAdd()">Add to history</button></div>
+        <div id="hStatusMsg" class="msg"></div>
+      </div>
+      <div class="card"><h3>Entries</h3><div id="hList"></div></div>
+    </div>
+
     <!-- NEW CUSTOMER -->
     <div class="pane" id="p-new">
       <div class="card">
@@ -261,7 +282,7 @@ const K_APPS='barc_applications', K_CUST='barc_dbg_customers', K_BAL='barc_balan
 // Seeded customers (same as the login page) so they can be managed here too
 const SEED = {
   'BUS-10293847':{name:'James Wilson',type:'High-Yield Savings (HYSA)',balance:'$12,450.00',sortCode:'026009593',email:'james.w@email.com',phone:'+1 212 555 0100',address:'New York, USA',joined:'January 2026',status:'Active'},
-  'BUS-20384756':{name:'Sarah Johnson',type:'Certificate of Deposit (CD)',balance:'$45,200.00',sortCode:'026009594',email:'sarah.j@email.com',phone:'+1 310 555 0200',address:'Los Angeles, USA',joined:'February 2026',status:'Active'}
+  'BUS-20384756':{name:'Sarah Johnson',type:'Certif  'BUS-20384756':{name:'Sarah Johnson',type:'Certificate of Deposit (CD)',balance:'$45,200.00',sortCode:'026009594',email:'sarah.j@email.com',phone:'+1 310 555 0200',address:'Los Angeles, USA',joined:'February 2026',status:'Active'}
 };
 
 function load(k,d){ try{ return JSON.parse(localStorage.getItem(k)) || d; }catch(e){ return d; } }
@@ -676,8 +697,8 @@ async function renderLoans(){
 
 function loanAction(key, idx, status){
   const list = load(key,[]);
-  const l = list[idx];
-  if(!l || l.status !== 'Under Review') return;
+  const l = list[idx]
+if(!l || l.status !== 'Under Review') return;
   l.status = status;
   save(key, list);
 
@@ -1046,8 +1067,7 @@ async function nCreate(){
     return nShow('err', 'Password must be at least 8 characters, with a number and a symbol.');
   }
   if(bal < 0){ return nShow('err', 'Balance cannot be negative.'); }
-  nShow('ok', 'Creating customer...');
-  const acc = 'BUS-' + Math.floor(10000000 + Math.random()*90000000);
+const acc = 'BUS-' + Math.floor(10000000 + Math.random()*90000000);
   try{
     await window.DB.createCustomerLogin(acc, pw);
     await window.DB.saveCustomer(acc, {
@@ -1076,11 +1096,81 @@ async function nCreate(){
 window.nGenPw = nGenPw;
 window.nCreate = nCreate;
 
+
+const hEl = id => document.getElementById(id);
+function hMsg(kind, text){ const s = hEl('hStatusMsg'); s.className = 'msg ' + (kind === 'ok' ? 'ok' : 'err'); s.textContent = text; }
+function hFormatDate(d){
+  return d.toLocaleDateString('en-US',{month:'short',day:'numeric',year:'numeric'}) + ' · ' +
+         d.toLocaleTimeString('en-US',{hour:'2-digit',minute:'2-digit',hour12:false});
+}
+async function hLoadCustomers(){
+  const list = await customersList();
+  hEl('hCust').innerHTML = list.length
+    ? list.map(c => '<option value="' + c.accNum + '">' + (c.name || c.accNum) + ' · ' + c.accNum + '</option>').join('')
+    : '<option value="">No customers yet</option>';
+  hEl('hWhen').value = new Date(Date.now() - new Date().getTimezoneOffset()*60000).toISOString().slice(0,16);
+  hRenderList();
+}
+async function hRenderList(){
+  const acc = hEl('hCust').value;
+  const box = hEl('hList');
+  if(!acc){ box.innerHTML = '<div class="empty">Choose a customer.</div>'; return; }
+  try{
+    const list = await window.DB.listTransactions(acc);
+    box.innerHTML = list.length ? list.map(t =>
+      '<div style="display:flex;justify-content:space-between;gap:0.5rem;padding:0.6rem 0;border-bottom:1px solid var(--line)">'
+      + '<div><b>' + (t.title || '') + '</b><div style="font-size:0.78rem;color:var(--muted)">' + (t.date || '') + ' · ' + (t.status || '') + ' · ' + (t.ref || '') + '</div></div>'
+      + '<div style="text-align:right"><b style="color:' + (t.direction === 'credit' ? '#0a7a3d' : '#b00020') + '">' + (t.direction === 'credit' ? '+' : '-') + (t.amount || '') + '</b>'
+      + '<div><button class="btn r" style="padding:4px 10px;font-size:0.75rem;margin-top:4px" onclick="hDelete(\'' + t.id + '\')">Delete</button></div></div></div>'
+    ).join('') : '<div class="empty">No history yet for this customer.</div>';
+  }catch(e){ box.innerHTML = '<div class="empty">Could not load history.</div>'; }
+}
+async function hAdd(){
+  const acc = hEl('hCust').value;
+  const when = hEl('hWhen').value ? new Date(hEl('hWhen').value) : new Date();
+  const title = hEl('hTitle').value.trim();
+  const amt = parseFloat(hEl('hAmt').value);
+  const dir = hEl('hDir').value, status = hEl('hStatus').value;
+  if(!acc){ return hMsg('err', 'Choose a customer first.'); }
+  if(!title){ return hMsg('err', 'Enter a description.'); }
+  if(!(amt > 0)){ return hMsg('err', 'Enter an amount greater than zero.'); }
+  const ref = hEl('hRef').value.trim() || ('ITR-' + Date.now().toString(36).toUpperCase());
+  try{
+    await window.DB.addTransaction(acc, {
+      title: title, date: hFormatDate(when), when: when,
+      amount: money(amt), direction: dir, status: status, ref: ref
+    });
+    if(hEl('hAdjust').checked && status === 'Completed'){
+      const c = allCustomers()[acc] || {};
+      const cur = toNum(c.balance);
+      const next = dir === 'credit' ? cur + amt : cur - amt;
+      await window.DB.setBalance(acc, money(next));
+    }
+    hMsg('ok', 'Added to history.' + (hEl('hAdjust').checked && status !== 'Completed' ? ' Balance not changed because the status is not Completed.' : ''));
+    hEl('hTitle').value = ''; hEl('hAmt').value = ''; hEl('hRef').value = '';
+    await loadFromDB(); renderCust(); renderOverview();
+    hRenderList();
+  }catch(e){ hMsg('err', 'Could not save: ' + (e.code || e.message)); }
+}
+async function hDelete(id){
+  const acc = hEl('hCust').value;
+  if(!confirm('Delete this history entry? The account balance will not change.')) return;
+  try{
+    await window.DB.deleteTransaction(acc, id);
+    hMsg('ok', 'Entry deleted.');
+    hRenderList();
+  }catch(e){ hMsg('err', 'Could not delete: ' + (e.code || e.message)); }
+}
+hEl('hCust') && document.addEventListener('change', e => { if(e.target && e.target.id === 'hCust') hRenderList(); });
+window.hAdd = hAdd;
+window.hDelete = hDelete;
+
 const baseTab = window.tab;
 window.tab = function(name, btn){
   baseTab(name, btn);
   if(name === 'msg') renderMsgPane();
   if(name === 'new') nEl('nStatus').className = 'msg';
+  if(name === 'hist') hLoadCustomers();
 };
 window.msgTplChanged = msgTplChanged;
 window.sendMsgNow = sendMsgNow;
