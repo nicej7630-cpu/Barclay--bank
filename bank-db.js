@@ -8,7 +8,7 @@ import {
 } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js";
 import {
   getFirestore, doc, getDoc, updateDoc, deleteDoc, collection, collectionGroup,
-  getDocs, addDoc, setDoc, query, where, orderBy, serverTimestamp
+  getDocs, addDoc, setDoc, query, where, orderBy, serverTimestamp, Timestamp
 } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
 
 // ── 1. FIREBASE CONFIG ──────────────────────────────────────────
@@ -132,9 +132,15 @@ export async function removeDemoCustomer(acc){
 }
 
 // ── 4. TRANSACTIONS ─────────────────────────────────────────────
+// tx.when (optional) is a Date, used to back-date an entry so it sorts correctly.
 export async function addTransaction(acc, tx){
+  const { when, ...rest } = tx;
   await addDoc(collection(db, "customers", acc, "transactions"),
-    { ...tx, createdAt: serverTimestamp() });
+    { ...rest, createdAt: when ? Timestamp.fromDate(when) : serverTimestamp() });
+}
+
+export async function deleteTransaction(acc, id){
+  await deleteDoc(doc(db, "customers", acc, "transactions", id));
 }
 
 export async function listTransactions(acc){
